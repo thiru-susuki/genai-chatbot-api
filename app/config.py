@@ -1,3 +1,6 @@
+import os
+
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 MODEL = "llama3.2:3b"
 
 CHAT_SYSTEM_PROMPT = "You are a friendly tutor who explains things in simple words, in at most three sentences."

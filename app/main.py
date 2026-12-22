@@ -5,10 +5,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from app.config import CHAT_SYSTEM_PROMPT, EXTRACT_SYSTEM_PROMPT, MODEL
+from app.config import CHAT_SYSTEM_PROMPT, EXTRACT_SYSTEM_PROMPT, MODEL, OLLAMA_HOST
 from app.schemas import ChatRequest, ChatResponse, ExtractRequest, JobInfo
 
 app = FastAPI(title="GenAI Chatbot API")
+client = ollama.Client(host=OLLAMA_HOST)
 @app.get("/")
 def home():
     return {"message": "GenAI Chatbot API is running!"}
@@ -31,7 +32,7 @@ def chat(request: ChatRequest):
     history = get_history(request.session_id)
     history.append({"role": "user", "content": request.message})
 
-    response = ollama.chat(model=MODEL, messages=history)
+    response = client.chat(model=MODEL, messages=history)
     reply = response["message"]["content"]
 
     history.append({"role": "assistant", "content": reply})
@@ -42,7 +43,7 @@ def token_stream(session_id: str, message: str):
     history = get_history(session_id)
     history.append({"role": "user", "content": message})
 
-    stream = ollama.chat(model=MODEL, messages=history, stream=True)
+    stream = client.chat(model=MODEL, messages=history, stream=True)
     reply = ""
     for chunk in stream:
         piece = chunk["message"]["content"]
@@ -76,7 +77,7 @@ def delete_session(session_id: str):
 
 @app.post("/extract/job", response_model=JobInfo)
 def extract_job(request: ExtractRequest):
-    response = ollama.chat(
+    response = client.chat(
         model=MODEL,
         messages=[
             {"role": "system", "content": EXTRACT_SYSTEM_PROMPT},

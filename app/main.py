@@ -1,25 +1,42 @@
 import json
 
 import ollama
+import redis
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from app.config import CHAT_SYSTEM_PROMPT, EXTRACT_SYSTEM_PROMPT, MODEL, OLLAMA_HOST
+from app.config import (
+    CHAT_SYSTEM_PROMPT,
+    EXTRACT_SYSTEM_PROMPT,
+    MODEL,
+    OLLAMA_HOST,
+    REDIS_URL,
+    SESSION_TTL_SECONDS,
+)
 from app.schemas import ChatRequest, ChatResponse, ExtractRequest, JobInfo
 
 app = FastAPI(title="GenAI Chatbot API")
 client = ollama.Client(host=OLLAMA_HOST)
+r = redis.Redis.from_url(REDIS_URL, decode_responses=True) #decode_responses=True makes Redis return normal Python strings instead of raw bytes.
 @app.get("/")
 def home():
     return {"message": "GenAI Chatbot API is running!"}
-sessions: dict[str, list[dict]] = {}
+def history_key(session_id: str) -> str:
+    return f"chat:{session_id}"
 
 
-def get_history(session_id: str) -> list[dict]:
-    if session_id not in sessions:
-        sessions[session_id] = [{"role": "system", "content": CHAT_SYSTEM_PROMPT}]
-    return sessions[session_id]
+def load_history(session_id: str) -> list[dict]:
+    items = r.lrange(history_key(session_id), 0, -1)
+    if not items:
+        return [{"role": "system", "content": CHAT_SYSTEM_PROMPT}]
+    return [json.loads(item) for item in items]
+
+
+def save_message(session_id: str, message: dict) -> None:
+    key = history_key(session_id)
+    r.rpush(key, json.dumps(message))
+    r.expire(key, SESSION_TTL_SECONDS)
 
 
 @app.get("/health")
@@ -29,19 +46,29 @@ def health():
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
-    history = get_history(request.session_id)
-    history.append({"role": "user", "content": request.message})
+    history = load_history(request.session_id)
+    if len(history) == 1:  # new session: save the system prompt first
+        save_message(request.session_id, history[0])
+
+    user_msg = {"role": "user", "content": request.message}
+    history.append(user_msg)
+    save_message(request.session_id, user_msg)
 
     response = client.chat(model=MODEL, messages=history)
     reply = response["message"]["content"]
 
-    history.append({"role": "assistant", "content": reply})
+    save_message(request.session_id, {"role": "assistant", "content": reply})
     return ChatResponse(reply=reply)
 
 
 def token_stream(session_id: str, message: str):
-    history = get_history(session_id)
-    history.append({"role": "user", "content": message})
+    history = load_history(session_id)
+    if len(history) == 1:
+        save_message(session_id, history[0])
+
+    user_msg = {"role": "user", "content": message}
+    history.append(user_msg)
+    save_message(session_id, user_msg)
 
     stream = client.chat(model=MODEL, messages=history, stream=True)
     reply = ""
@@ -50,9 +77,8 @@ def token_stream(session_id: str, message: str):
         reply += piece
         yield f"data: {json.dumps({'token': piece})}\n\n"
 
-    history.append({"role": "assistant", "content": reply})
+    save_message(session_id, {"role": "assistant", "content": reply})
     yield "data: [DONE]\n\n"
-
 
 @app.post("/chat/stream")
 def chat_stream(request: ChatRequest):
@@ -64,14 +90,15 @@ def chat_stream(request: ChatRequest):
 
 @app.get("/sessions/{session_id}")
 def read_session(session_id: str):
-    if session_id not in sessions:
+    items = r.lrange(history_key(session_id), 0, -1)
+    if not items:
         raise HTTPException(status_code=404, detail="Session not found")
-    return {"session_id": session_id, "messages": sessions[session_id]}
+    return {"session_id": session_id, "messages": [json.loads(i) for i in items]}
 
 
 @app.delete("/sessions/{session_id}")
 def delete_session(session_id: str):
-    sessions.pop(session_id, None)
+    r.delete(history_key(session_id))
     return {"deleted": session_id}
 
 

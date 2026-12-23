@@ -1,0 +1,24 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      OLLAMA_HOST: http://host.docker.internal:11434
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7
+
+
+
+#services:	The list of containers to run
+#api:	The container for your FastAPI app. The name api is just a label.
+#build: .	Build the image from the Dockerfile in this folder (the same as docker build)
+#ports: "8000:8000"	Laptop port 8000 connects to container port 8000 (the same as -p 8000:8000)
+#environment:	Sets the environment variables (the same as -e in docker run)
+#depends_on: redis	Start Redis before the API
+#redis:	The container for Redis
+#image: redis:7	Use the ready-made Redis image from Docker Hub

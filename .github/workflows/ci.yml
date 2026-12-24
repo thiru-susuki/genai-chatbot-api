@@ -24,6 +24,34 @@ jobs:
       - name: Run tests
         run: python -m pytest -v
 
+  docker:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+
 
 
 
@@ -35,3 +63,11 @@ jobs:
 #actions/setup-python@v5	Installs Python 3.10 (the same version you use)
 #pip install -r requirements.txt	Installs your libraries, the same file Docker uses
 #python -m pytest -v	Runs your tests, the same command you ran locally
+#needs: test	Run this job only after test passes. Broken code never gets published.
+#if: ... push ... main	Skip it on pull requests. Only pushes to main publish an image.
+#permissions: packages: write	Allows this job to upload to the registry.
+#docker/login-action	Logs in to ghcr.io.
+#secrets.GITHUB_TOKEN	A temporary password GitHub creates for each run automatically. You don't create or store it.
+#github.actor	Your GitHub username.
+#github.repository	thiru-susuki/genai-chatbot-api, so the image name becomes ghcr.io/thiru-susuki/genai-chatbot-api. Image names must be lowercase, and yours already is.
+#tags: latest and ${{ github.sha }}	Two names for the same image. latest is the newest build. The sha is the commit ID, so you can always find the exact image for a given commit.

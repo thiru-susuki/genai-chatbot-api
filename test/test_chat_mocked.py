@@ -77,3 +77,4 @@ def test_delete_session(fakes):
 
 #A fixture is a function that prepares the required resources before a test case runs.
 #Monkeypatch temporarily replaces an existing object or variable with another object during testing.
+#I use monkeypatch to replace the Redis and Ollama clients with in-memory fakes during tests. That lets me test my endpoint logic quickly, without external services, including on CI where neither exists.

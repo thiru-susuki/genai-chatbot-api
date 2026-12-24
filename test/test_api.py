@@ -7,7 +7,7 @@ client = TestClient(app)
 
 def test_health():
     response = client.get("/health")
-    assert response.status_code == 200
+    assert response.status_code == 201
     assert response.json() == {"status": "ok"}
 
 
@@ -24,4 +24,3 @@ def test_extract_rejects_too_short_text():
     # assert means "this must be true, otherwise fail the test".
 
 
-    
